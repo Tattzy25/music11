@@ -1,0 +1,6 @@
+{
+  "name": "Roasttid Studio",
+  "description": "An interactive glass photo wall over a subtle animated mesh background.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
