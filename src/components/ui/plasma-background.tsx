@@ -58,19 +58,19 @@ void main() {
   space.y += random(space.x * warpFrequency + iTime * warpSpeed) * warpAmplitude * (0.5 + horizontalFade);
   space.x += random(space.y * warpFrequency + iTime * warpSpeed + 2.0) * warpAmplitude * horizontalFade;
 
-  float drift = iTime * 0.045;
-  vec3 bg0 = vec3(0.03, 0.11, 0.18);
-  vec3 bg1 = vec3(0.03, 0.25, 0.31);
-  vec3 bg2 = vec3(0.28, 0.13, 0.08);
-  vec3 bg3 = vec3(0.05, 0.18, 0.22);
-  vec3 bgMix = gradRamp(uv.x * 0.55 + uv.y * 0.25 + drift, bg0, bg1, bg2, bg3);
-  vec3 bgAlt = gradRamp(uv.y * 0.5 - uv.x * 0.2 + drift * 0.7 + 0.35, bg1, bg3, bg0, bg2);
-  vec3 bg = mix(bgMix, bgAlt, 0.38);
+  float drift = iTime * 0.055;
+  vec3 bg0 = vec3(0.09, 0.05, 0.04);
+  vec3 bg1 = vec3(0.56, 0.07, 0.12);
+  vec3 bg2 = vec3(0.68, 0.28, 0.04);
+  vec3 bg3 = vec3(0.04, 0.36, 0.22);
+  vec3 bgMix = gradRamp(uv.x * 0.65 + uv.y * 0.3 + drift, bg0, bg1, bg2, bg3);
+  vec3 bgAlt = gradRamp(uv.y * 0.55 - uv.x * 0.25 + drift * 0.8 + 0.3, bg2, bg3, bg1, bg0);
+  vec3 bg = mix(bgMix, bgAlt, 0.42);
 
-  vec3 ln0 = vec3(0.14, 0.80, 0.90);
-  vec3 ln1 = vec3(0.20, 0.86, 0.66);
-  vec3 ln2 = vec3(0.98, 0.62, 0.22);
-  vec3 ln3 = vec3(0.95, 0.38, 0.32);
+  vec3 ln0 = vec3(1.0, 0.78, 0.12);
+  vec3 ln1 = vec3(1.0, 0.22, 0.22);
+  vec3 ln2 = vec3(1.0, 0.44, 0.06);
+  vec3 ln3 = vec3(0.14, 0.96, 0.52);
 
   vec3 lines = vec3(0.0);
   for (int l = 0; l < linesPerGroup; l++) {
@@ -78,19 +78,19 @@ void main() {
     float offsetTime = iTime * offsetSpeed;
     float offsetPosition = float(l) + space.x * offsetFrequency;
     float rand = random(offsetPosition + offsetTime) * 0.5 + 0.5;
-    float halfWidth = mix(minLineWidth, maxLineWidth, rand * horizontalFade) / 2.0;
+    float halfWidth = mix(minLineWidth, maxLineWidth * 1.15, rand * horizontalFade) / 2.0;
     float offset = random(offsetPosition + offsetTime * (1.0 + normalizedLineIndex)) * mix(minOffsetSpread, maxOffsetSpread, horizontalFade);
     float linePosition = getPlasmaY(space.x, horizontalFade, offset);
-    float line = drawSmoothLine(linePosition, halfWidth, space.y) / 2.0 + drawCrispLine(linePosition, halfWidth * 0.15, space.y);
+    float line = drawSmoothLine(linePosition, halfWidth, space.y) * 0.65 + drawCrispLine(linePosition, halfWidth * 0.18, space.y);
     float circleX = mod(float(l) + iTime * lineSpeed, 25.0) - 12.0;
     vec2 circlePosition = vec2(circleX, getPlasmaY(circleX, horizontalFade, offset));
-    float circle = drawCircle(circlePosition, 0.01, space) * 4.0;
+    float circle = drawCircle(circlePosition, 0.012, space) * 4.5;
     line = line + circle;
-    vec3 lineCol = gradRamp(normalizedLineIndex * 0.75 + uv.x * 0.4 + drift * 1.4, ln0, ln1, ln2, ln3);
-    lines += line * lineCol * rand * 0.85;
+    vec3 lineCol = gradRamp(normalizedLineIndex * 0.85 + uv.x * 0.45 + drift * 1.5, ln0, ln1, ln2, ln3);
+    lines += line * lineCol * (0.45 + rand * 0.65);
   }
 
-  vec3 color = bg * mix(0.45, 1.0, verticalFade) + lines;
+  vec3 color = bg * mix(0.68, 1.08, verticalFade) + lines * 0.95;
   gl_FragColor = vec4(color, 1.0);
 }
 `;

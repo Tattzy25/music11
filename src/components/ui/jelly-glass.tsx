@@ -100,14 +100,14 @@ void main() {
   vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
 
   if (uPass == 0) {
-    vec2 shadowOffset = mix(vec2(0.02, 0.075), vec2(0.0, 0.055), vSelected);
-    float ds = box(p - shadowOffset, half_ * mix(0.97, 1.03, vSelected), RAD);
-    float aNorm = (1.0 - smoothstep(-0.08, 0.17, ds)) * (0.34 + vLift * 0.08);
-    float aSel = (1.0 - smoothstep(-0.05, 0.26, ds)) * 0.88;
+    vec2 shadowOffset = mix(vec2(0.018, 0.065), vec2(0.0, 0.055), vSelected);
+    float ds = box(p - shadowOffset, half_ * mix(0.96, 1.04, vSelected), RAD);
+    float aNorm = (1.0 - smoothstep(-0.08, 0.15, ds)) * (0.18 + vLift * 0.07);
+    float aSel = (1.0 - smoothstep(-0.05, 0.26, ds)) * 0.78;
     float a = mix(aNorm, aSel, vSelected);
     vec3 avg = textureLod(uTex, (vBgCell + 0.5) / uBgAtlas, 5.0).rgb;
-    vec3 cNorm = mix(vec3(0.18, 0.19, 0.26), avg * 0.78, 0.68);
-    vec3 cSel = mix(vec3(0.0, 0.0, 0.02), avg * 0.14, 0.2);
+    vec3 cNorm = mix(vec3(0.04, 0.04, 0.08), avg * 0.35, 0.45);
+    vec3 cSel = mix(vec3(0.0, 0.0, 0.02), avg * 0.12, 0.18);
     outColor = vec4(mix(cNorm, cSel, vSelected), a);
     return;
   }
@@ -127,49 +127,52 @@ void main() {
   vec3 col = vec3(sampleBg(base + pull * 0.82).r, sampleBg(base + pull).g, sampleBg(base + pull * 1.22).b);
 
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
-  vec3 rich = clamp(mix(vec3(luma), col, 1.38) * 1.16 + 0.02, 0.0, 1.0);
-  col = mix(col, rich, smoothstep(0.25, 0.95, t));
-  col *= 1.0 - 0.045 * exp(-pow((t - 0.1) / 0.08, 2.0));
+  vec3 rich = clamp(mix(vec3(luma), col, 1.28) * 1.08 + 0.03, 0.0, 1.0);
+  col = mix(col, rich, smoothstep(0.18, 0.92, t));
+  // Soft smoked-crystal depth so bright plasma shows cleanly through while white titles pop.
+  col = mix(col * 0.78, col, smoothstep(0.15, 0.95, t));
 
-  float fres = pow(1.0 - n.z, 1.15);
-  vec3 sky = mix(vec3(1.0), vec3(0.82, 0.86, 1.0), smoothstep(-0.6, 0.8, n.y));
+  float fres = pow(1.0 - n.z, 1.2);
+  vec3 sky = mix(vec3(1.0), vec3(0.84, 0.90, 1.0), smoothstep(-0.6, 0.8, n.y));
   float ang = atan(g.y, g.x);
   vec3 iri = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + ang * 0.32 + t * 0.9));
-  vec3 env = mix(sky, iri, 0.3);
-  col = mix(col, env, clamp(fres * 0.95, 0.0, 0.72));
-  col = mix(col, vec3(1.0), smoothstep(0.3, 0.95, t) * max(0.0, -g.y) * 0.32);
-  col += rich * smoothstep(0.4, 1.0, t) * max(0.0, g.y) * 0.24;
+  vec3 env = mix(sky, iri, 0.38);
+  col = mix(col, env, clamp(fres * 0.88, 0.0, 0.68));
+  col = mix(col, vec3(1.0), smoothstep(0.32, 0.96, t) * max(0.0, -g.y) * 0.36);
+  col += rich * smoothstep(0.45, 1.0, t) * max(0.0, g.y) * 0.22;
 
   vec3 V = vec3(0.0, 0.0, 1.0);
   vec3 L1 = normalize(vec3(-0.55, -0.7, 0.55));
   vec3 L2 = normalize(vec3(0.6, 0.65, 0.5));
   float h1 = max(dot(n, normalize(L1 + V)), 0.0);
   float h2 = max(dot(n, normalize(L2 + V)), 0.0);
-  float spec = pow(h1, 14.0) * 0.28 + pow(h2, 18.0) * 0.11;
-  float k1 = exp(-pow((t - 0.7) / 0.1, 2.0)) * pow(max(0.0, dot(g, normalize(vec2(-0.45, -0.9)))), 1.4) * 0.62;
-  float k2 = exp(-pow((t - 0.76) / 0.08, 2.0)) * pow(max(0.0, dot(g, normalize(vec2(0.9, 0.35)))), 2.2) * 0.4;
+  float spec = pow(h1, 14.0) * 0.32 + pow(h2, 18.0) * 0.14;
+  float k1 = exp(-pow((t - 0.72) / 0.1, 2.0)) * pow(max(0.0, dot(g, normalize(vec2(-0.45, -0.9)))), 1.4) * 0.65;
+  float k2 = exp(-pow((t - 0.78) / 0.08, 2.0)) * pow(max(0.0, dot(g, normalize(vec2(0.9, 0.35)))), 2.2) * 0.42;
   col += spec + k1 + k2;
-  float lit = 0.35 + 0.65 * max(0.0, dot(g, normalize(vec2(-0.55, -0.85))));
-  col += smoothstep(0.01, 0.0, abs(d + 0.0055)) * 0.62 * lit;
-  float sheen = smoothstep(0.62, 0.0, vUv.y) * smoothstep(1.05, 0.2, vUv.x + vUv.y * 0.6) * 0.14;
-  col += sheen + vLift * 0.05;
-
-  // Gentle scrim so white titles stay crisp over bright shader colors (yellows/cyans).
-  float shade = mix(0.32, 0.12, smoothstep(0.0, 0.9, vUv.y));
-  col *= 1.0 - shade;
+  float lit = 0.42 + 0.58 * max(0.0, dot(g, normalize(vec2(-0.55, -0.85))));
+  col += smoothstep(0.011, 0.0, abs(d + 0.0055)) * 0.68 * lit;
+  float sheen = smoothstep(0.58, 0.0, vUv.y) * smoothstep(1.05, 0.18, vUv.x + vUv.y * 0.55) * 0.18;
+  col += sheen + vLift * 0.06;
 
   // Click highlight rim and inner sheen on the selected tile.
-  float rimHi = smoothstep(0.036, 0.0, abs(d + 0.018));
+  float rimHi = smoothstep(0.032, 0.0, abs(d + 0.016));
   float innerGlow = smoothstep(0.14, 0.0, -d) * 0.16;
-  col += (rimHi * 0.92 + innerGlow + 0.06) * vSelected;
+  col += (rimHi * 0.88 + innerGlow + 0.05) * vSelected;
+
+  // See-through glass alpha: clear tinted center letting plasma shine through, thicker glossy rim.
+  float glassAlpha = mix(0.28, 0.66, smoothstep(0.0, 0.92, t)) + vLift * 0.08 + vSelected * 0.16;
+  glassAlpha = max(glassAlpha, rimHi * 0.85 * vSelected);
 
   vec2 luv = clamp(vUv, 0.006, 0.994);
   vec4 lab = texture(uLab, (vLabCell + luv) / uLabAtlas);
   col = mix(col, lab.rgb / max(lab.a, 1e-4), lab.a);
+  float finalAlpha = mix(clamp(glassAlpha, 0.0, 0.92), 1.0, lab.a);
 
-  float a = smoothstep(0.002, -0.003, d);
-  outColor = vec4(clamp(col, 0.0, 1.0), a);
-}`;
+  float edge = smoothstep(0.002, -0.003, d);
+  outColor = vec4(clamp(col, 0.0, 1.0), finalAlpha * edge);
+}
+`;
 
 function perspective(fov: number, aspect: number, near: number, far: number) {
   const f = 1 / Math.tan(fov / 2),
