@@ -26,6 +26,8 @@ type Props = {
   curve?: number;
   /** Vertical shift as a fraction of viewport height (negative moves up). */
   offsetY?: number;
+  /** Currently clicked item id to highlight (one at a time). */
+  selectedId?: string | null;
   /** Called when a tile is clicked (not dragged). */
   onSelect?: (item: JellyItem, index: number) => void;
   className?: string;
@@ -40,12 +42,13 @@ in vec2 aUv;
 uniform vec2 uDisp[${COLS * 4}];
 uniform float uLift[${COLS * 4}];
 uniform float uScroll, uTileW, uTileH, uGapX, uGapY, uRadius, uDist, uGrow, uOffsetY;
-uniform int uRows, uBase, uN, uBgCols, uLabCols;
+uniform int uRows, uBase, uN, uBgCols, uLabCols, uPass, uSelected;
 uniform mat4 uProj;
 out vec2 vUv;
 out vec2 vBgCell;
 out vec2 vLabCell;
 out float vLift;
+out float vSelected;
 void main() {
   int i = gl_InstanceID;
   int c = i / uRows, r = i % uRows;
@@ -54,28 +57,33 @@ void main() {
   float y0 = (float(uRows - 1) * 0.5 - float(r)) * uGapY + uOffsetY;
   vec2 d = uDisp[i];
   float lift = uLift[i];
-  vec2 q = (aUv * 2.0 - 1.0) * uGrow;
-  vec2 local = vec2(q.x * uTileW, -q.y * uTileH) * 0.5 * (1.0 + lift * 0.07);
+  int n = (int(col) * uRows + r) % uN;
+  if (n < 0) n += uN;
+  float sel = (uSelected >= 0 && n == uSelected) ? 1.0 : 0.0;
+  float grow = uPass == 0 ? uGrow * (1.0 + sel * 0.25) : uGrow;
+  vec2 q = (aUv * 2.0 - 1.0) * grow;
+  vec2 local = vec2(q.x * uTileW, -q.y * uTileH) * 0.5 * (1.0 + lift * 0.07 + sel * 0.035);
   local.x += d.x * (1.0 - q.y * q.y);
   local.y += d.y * (1.0 - q.x * q.x);
   float x = x0 + local.x;
   float th = x / uRadius;
-  vec3 p = vec3(uRadius * sin(th), y0 + local.y, uRadius * cos(th) - uRadius - uDist + lift * 0.08);
-  int n = (int(col) * uRows + r) % uN;
-  if (n < 0) n += uN;
+  vec3 p = vec3(uRadius * sin(th), y0 + local.y, uRadius * cos(th) - uRadius - uDist + lift * 0.08 + sel * 0.14);
   vBgCell = vec2(float(n % uBgCols), float(n / uBgCols));
   vLabCell = vec2(float(n % uLabCols), float(n / uLabCols));
-  vUv = 0.5 + (aUv - 0.5) * uGrow;
+  vUv = 0.5 + (aUv - 0.5) * grow;
   vLift = lift;
+  vSelected = sel;
   gl_Position = uProj * vec4(p, 1.0);
 }`;
 
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 vUv;
 in vec2 vBgCell;
 in vec2 vLabCell;
 in float vLift;
+in float vSelected;
 uniform sampler2D uTex;
 uniform sampler2D uLab;
 uniform vec2 uBgAtlas;
@@ -92,10 +100,15 @@ void main() {
   vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
 
   if (uPass == 0) {
-    float ds = box(p - vec2(0.02, 0.075), half_ * 0.97, RAD);
-    float a = (1.0 - smoothstep(-0.08, 0.17, ds)) * (0.34 + vLift * 0.08);
+    vec2 shadowOffset = mix(vec2(0.02, 0.075), vec2(0.0, 0.055), vSelected);
+    float ds = box(p - shadowOffset, half_ * mix(0.97, 1.03, vSelected), RAD);
+    float aNorm = (1.0 - smoothstep(-0.08, 0.17, ds)) * (0.34 + vLift * 0.08);
+    float aSel = (1.0 - smoothstep(-0.05, 0.26, ds)) * 0.88;
+    float a = mix(aNorm, aSel, vSelected);
     vec3 avg = textureLod(uTex, (vBgCell + 0.5) / uBgAtlas, 5.0).rgb;
-    outColor = vec4(mix(vec3(0.18, 0.19, 0.26), avg * 0.78, 0.68), a);
+    vec3 cNorm = mix(vec3(0.18, 0.19, 0.26), avg * 0.78, 0.68);
+    vec3 cSel = mix(vec3(0.0, 0.0, 0.02), avg * 0.14, 0.2);
+    outColor = vec4(mix(cNorm, cSel, vSelected), a);
     return;
   }
 
@@ -144,6 +157,11 @@ void main() {
   // Gentle scrim so white titles stay crisp over bright shader colors (yellows/cyans).
   float shade = mix(0.32, 0.12, smoothstep(0.0, 0.9, vUv.y));
   col *= 1.0 - shade;
+
+  // Click highlight rim and inner sheen on the selected tile.
+  float rimHi = smoothstep(0.036, 0.0, abs(d + 0.018));
+  float innerGlow = smoothstep(0.14, 0.0, -d) * 0.16;
+  col += (rimHi * 0.92 + innerGlow + 0.06) * vSelected;
 
   vec2 luv = clamp(vUv, 0.006, 0.994);
   vec4 lab = texture(uLab, (vLabCell + luv) / uLabAtlas);
@@ -303,17 +321,18 @@ export function JellyGlass({
   wobble = 1,
   curve = 1,
   offsetY = 0,
+  selectedId = null,
   onSelect,
   className = "",
 }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const settings = useRef({ wobble, curve, offsetY, onSelect });
+  const settings = useRef({ wobble, curve, offsetY, selectedId, onSelect });
   const wakeRef = useRef<() => void>(() => {});
   useEffect(() => {
-    settings.current = { wobble, curve, offsetY, onSelect };
+    settings.current = { wobble, curve, offsetY, selectedId, onSelect };
     wakeRef.current();
-  }, [wobble, curve, offsetY, onSelect]);
+  }, [wobble, curve, offsetY, selectedId, onSelect]);
 
   useEffect(() => {
     const el = box.current!;
@@ -560,6 +579,9 @@ export function JellyGlass({
       gl.uniform1i(u("uRows"), R);
       gl.uniform1i(u("uBase"), Math.floor(scroll));
       gl.uniform1i(u("uN"), items.length);
+      const selId = settings.current.selectedId;
+      const selectedIndex = selId ? items.findIndex((it) => it.id === selId) : -1;
+      gl.uniform1i(u("uSelected"), selectedIndex);
       gl.uniform1i(u("uBgCols"), bgCols);
       gl.uniform1i(u("uLabCols"), labCols);
       gl.uniform2f(u("uBgAtlas"), bgCols, bgRows);
@@ -688,11 +710,12 @@ export function JellyGlass({
     const onUp = (e: PointerEvent) => {
       const wasClick = drag && !drag.moved;
       drag = null;
-      if (wasClick && settings.current.onSelect) {
+      if (wasClick) {
         const r = el.getBoundingClientRect();
         const hit = hitAt(e.clientX - r.left, e.clientY - r.top);
         if (hit) {
-          settings.current.onSelect(items[hit.itemIndex], hit.itemIndex);
+          lift[hit.instance] = Math.max(lift[hit.instance], 1.15);
+          settings.current.onSelect?.(items[hit.itemIndex], hit.itemIndex);
         }
       }
       wake();

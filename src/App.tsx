@@ -1,33 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Camera, ImagePlus, Loader2, Search, X } from 'lucide-react';
 import { JellyGlass, type JellyItem } from './components/ui/jelly-glass';
-import { ShaderBackground } from './components/ui/mesh-drift-shader';
+import { PlasmaBackground } from './components/ui/plasma-background';
 import { ActivityViewport } from './components/ui/activity';
 import { showSong, songState, type PlayerFeature } from './components/song';
+import { fetchFeature, listFeatures, searchFeatures } from './lib/features';
 import './home.css';
-
-const RANGE_ENDPOINT = 'https://4stash.roasttid.com/range';
-const QUERY_ENDPOINT = 'https://4stash.roasttid.com/query-data';
-const FETCH_ENDPOINT = 'https://4stash.roasttid.com/fetch';
-
-function assertFeatureList(items: unknown, source: string): PlayerFeature[] {
-  if (!Array.isArray(items)) {
-    throw new Error(`${source} did not return a feature array.`);
-  }
-  for (const item of items) {
-    if (typeof item?.id !== 'string' || typeof item?.metadata?.name !== 'string') {
-      throw new Error(`${source} returned a feature missing id or metadata.name.`);
-    }
-    if (
-      !Array.isArray(item.metadata.shaderColors) ||
-      item.metadata.shaderColors.length === 0 ||
-      item.metadata.shaderColors.some((c: unknown) => typeof c !== 'string')
-    ) {
-      throw new Error(`${source} returned a feature missing metadata.shaderColors.`);
-    }
-  }
-  return items as PlayerFeature[];
-}
 
 const SHOW_PLAYER = false;
 const MAX_IMAGES = 10;
@@ -42,6 +20,7 @@ export default function App() {
   const [features, setFeatures] = useState<PlayerFeature[]>([]);
   const [allFeatures, setAllFeatures] = useState<PlayerFeature[]>([]);
   const [selectedFeature, setSelectedFeature] = useState<PlayerFeature | null>(null);
+  const [clickedId, setClickedId] = useState<string | null>(null);
   const [images, setImages] = useState<AttachedImage[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [fetchingFeature, setFetchingFeature] = useState(false);
@@ -104,24 +83,8 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch(RANGE_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cursor: '0',
-        limit: 200,
-        includeMetadata: true,
-        includeData: false,
-        includeVectors: false,
-      }),
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`/range returned HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((payload) => {
-        const valid = assertFeatureList(payload?.result?.vectors, '/range');
+    listFeatures(controller.signal)
+      .then((valid) => {
         setError(null);
         setAllFeatures(valid);
         setFeatures(valid);
@@ -156,21 +119,8 @@ export default function App() {
       setSearching(true);
       setError(null);
       try {
-        const res = await fetch(QUERY_ENDPOINT, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            data: trimmed,
-            topK: 50,
-            includeMetadata: true,
-            includeData: false,
-            includeVectors: false,
-          }),
-        });
-        if (!res.ok) throw new Error(`/query-data returned HTTP ${res.status}`);
-        const payload = await res.json();
+        const valid = await searchFeatures(trimmed);
         if (currentRequest !== requestIdRef.current) return;
-        const valid = assertFeatureList(payload?.result, '/query-data');
         setFeatures(valid);
       } catch (err) {
         if (currentRequest !== requestIdRef.current) return;
@@ -214,30 +164,8 @@ export default function App() {
     setError(null);
 
     try {
-      const res = await fetch(FETCH_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ids: [id],
-          includeMetadata: true,
-          includeData: true,
-          includeVectors: false,
-        }),
-      });
-      if (!res.ok) throw new Error(`/fetch returned HTTP ${res.status}`);
-      const payload = await res.json();
+      const record = await fetchFeature(id);
       if (currentFetch !== fetchIdRef.current) return;
-
-      if (!Array.isArray(payload?.result) || !payload.result[0]) {
-        throw new Error('/fetch did not return payload.result[0].');
-      }
-      const record = payload.result[0] as PlayerFeature;
-      if (typeof record.id !== 'string' || typeof record.metadata?.name !== 'string') {
-        throw new Error('/fetch returned a feature missing id or metadata.name.');
-      }
-      if (record.id !== id) {
-        throw new Error('/fetch returned a mismatched feature id.');
-      }
       setSelectedFeature(record);
     } catch (err) {
       if (currentFetch !== fetchIdRef.current) return;
@@ -252,6 +180,7 @@ export default function App() {
   const handleSelect = useCallback(
     (item: JellyItem) => {
       if (!item.id) return;
+      setClickedId(item.id);
       const match = features.find((feature) => feature.id === item.id);
       void fetchFeatureById(item.id, match);
     },
@@ -288,11 +217,14 @@ export default function App() {
 
   return (
     <main className="roast-app">
-      <ShaderBackground className="roast-background" />
+      <PlasmaBackground className="roast-background" />
       <JellyGlass
         items={galleryItems}
-        rows={3}
+        rows={2}
+        wobble={0.4}
+        curve={1}
         offsetY={-0.045}
+        selectedId={clickedId}
         onSelect={handleSelect}
         className="roast-gallery"
       />
